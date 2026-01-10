@@ -74,7 +74,7 @@ struct Buffer {
             }
             pos = (pos + 1) % SIZE;
         }
-        return -1; // nie powinno się zdarzyć przy canConsOdd()==true
+        return -1;
     }
 
     void print() {
@@ -135,11 +135,10 @@ class Benchmark {
                 mutex.p();
 
                 // czekanie aż warunek produkcji będzie spełniony
-                while (running && !canProdEven()) {
+                if (running && !canProdEven()) {
                     ++numOfProdEvenWaiting;
                     mutex.v();
                     prodEvenSem.p();
-                    mutex.p();
                     --numOfProdEvenWaiting;
                 }
 
@@ -149,6 +148,7 @@ class Benchmark {
                 }
 
                 int num = generateNextEvenNumber();
+                std::cout << "[Produced EVEN]: " << num << std::endl;
                 buffer.put(num);
 
                 // sygnalizuj jeden wątek, który potencjalnie może ruszyć
@@ -159,8 +159,10 @@ class Benchmark {
                 } else if (numOfConsOddWaiting > 0U && canConsOdd()) {
                     consOddSem.v();
                 }
-
-                mutex.v();
+                else {
+                    mutex.v();
+                }
+                usleep(100000); // 100ms
             }
         }
 
@@ -168,11 +170,10 @@ class Benchmark {
             while (running) {
                 mutex.p();
 
-                while (running && !canProdOdd()) {
+                if (running && !canProdOdd()) {
                     ++numOfProdOddWaiting;
                     mutex.v();
                     prodOddSem.p();
-                    mutex.p();
                     --numOfProdOddWaiting;
                 }
 
@@ -182,6 +183,7 @@ class Benchmark {
                 }
 
                 int num = generateNextOddNumber();
+                std::cout << "[Produced ODD]: " << num << std::endl;
                 buffer.put(num);
 
                 if (numOfProdEvenWaiting > 0U && canProdEven()) {
@@ -192,7 +194,10 @@ class Benchmark {
                     consOddSem.v();
                 }
 
-                mutex.v();
+                else {
+                    mutex.v();
+                }
+                usleep(100000); // 100ms
             }
         }
 
@@ -200,11 +205,10 @@ class Benchmark {
             while (running) {
                 mutex.p();
 
-                while (running && !canConsOdd()) {
+                if (running && !canConsOdd()) {
                     ++numOfConsOddWaiting;
                     mutex.v();
                     consOddSem.p();
-                    mutex.p();
                     --numOfConsOddWaiting;
                 }
 
@@ -213,7 +217,8 @@ class Benchmark {
                     break;
                 }
 
-                (void)buffer.remOdd();
+                int num = buffer.remOdd();
+                std::cout << "[Consumed ODD]: " << num << std::endl;
 
                 if (numOfConsEvenWaiting > 0U && canConsEven()) {
                     consEvenSem.v();
@@ -223,7 +228,10 @@ class Benchmark {
                     prodOddSem.v();
                 }
 
-                mutex.v();
+                else {
+                    mutex.v();
+                }
+                usleep(100000); // 100ms
             }
         }
 
@@ -231,11 +239,10 @@ class Benchmark {
             while (running) {
                 mutex.p();
 
-                while (running && !canConsEven()) {
+                if (running && !canConsEven()) {
                     ++numOfConsEvenWaiting;
                     mutex.v();
                     consEvenSem.p();
-                    mutex.p();
                     --numOfConsEvenWaiting;
                 }
 
@@ -244,7 +251,8 @@ class Benchmark {
                     break;
                 }
 
-                (void)buffer.remEven();
+                int num = buffer.remEven();
+                std::cout << "[Consumed EVEN]: " << num << std::endl;
 
                 if (numOfConsOddWaiting > 0U && canConsOdd()) {
                     consOddSem.v();
@@ -253,8 +261,10 @@ class Benchmark {
                 } else if (numOfProdOddWaiting > 0U && canProdOdd()) {
                     prodOddSem.v();
                 }
-
-                mutex.v();
+                else {
+                    mutex.v();
+                }
+                usleep(100000); // 100ms
             }
         }
 
@@ -352,25 +362,67 @@ class Benchmark {
 
 };
 
-int main() {
+
+int main(int argc, char* argv[]) {
     Benchmark b;
 
-    bool fullStates[2] = {false, true};
+    if (argc < 3) {
+        std::cerr << "Usage: " << argv[0]
+                  << " <testId> <isFull(0/1)> [durationMs]\n\n"
+                  << "testId options:\n"
+                  << "  1  - 1 prodEven\n"
+                  << "  2  - 1 prodOdd\n"
+                  << "  3  - 1 consEven\n"
+                  << "  4  - 1 consOdd\n"
+                  << "  5  - 1 prodEven, 1 prodOdd\n"
+                  << "  6  - 1 consEven, 1 consOdd\n"
+                  << "  7  - 1 prodEven, 1 consEven\n"
+                  << "  8  - 1 prodOdd, 1 consOdd\n"
+                  << "  9  - 1 of each\n"
+                  << "  10 - 2 of each\n";
+        return 1;
+    }
 
-    for (bool full : fullStates) {
-        b.runScenario(1,0,0,0, full, "1 prodEven");
-        b.runScenario(0,1,0,0, full, "1 prodOdd");
-        b.runScenario(0,0,1,0, full, "1 consEven");
-        b.runScenario(0,0,0,1, full, "1 consOdd");
+    const int testId = std::atoi(argv[1]);
+    const bool full = (std::atoi(argv[2]) != 0);
+    const int durationMs = (argc >= 4) ? std::atoi(argv[3]) : 1000;
 
-        b.runScenario(1,1,0,0, full, "1 prodEven, 1 prodOdd");
-        b.runScenario(0,0,1,1, full, "1 consEven, 1 consOdd");
-        b.runScenario(1,0,1,0, full, "1 prodEven, 1 consEven");
-        b.runScenario(0,1,0,1, full, "1 prodOdd, 1 consOdd");
-
-        b.runScenario(1,1,1,1, full, "1 of each");
-        b.runScenario(2,2,2,2, full, "2 of each");
+    switch (testId) {
+        case 1:
+            b.runScenario(1, 0, 0, 0, full, "1 prodEven", durationMs);
+            break;
+        case 2:
+            b.runScenario(0, 1, 0, 0, full, "1 prodOdd", durationMs);
+            break;
+        case 3:
+            b.runScenario(0, 0, 1, 0, full, "1 consEven", durationMs);
+            break;
+        case 4:
+            b.runScenario(0, 0, 0, 1, full, "1 consOdd", durationMs);
+            break;
+        case 5:
+            b.runScenario(1, 1, 0, 0, full, "1 prodEven, 1 prodOdd", durationMs);
+            break;
+        case 6:
+            b.runScenario(0, 0, 1, 1, full, "1 consEven, 1 consOdd", durationMs);
+            break;
+        case 7:
+            b.runScenario(1, 0, 1, 0, full, "1 prodEven, 1 consEven", durationMs);
+            break;
+        case 8:
+            b.runScenario(0, 1, 0, 1, full, "1 prodOdd, 1 consOdd", durationMs);
+            break;
+        case 9:
+            b.runScenario(1, 1, 1, 1, full, "1 of each", durationMs);
+            break;
+        case 10:
+            b.runScenario(2, 2, 2, 2, full, "2 of each", durationMs);
+            break;
+        default:
+            std::cerr << "Unknown testId=" << testId << ". Run without args to see options.\n";
+            return 2;
     }
 
     return 0;
 }
+
